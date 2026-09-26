@@ -1,0 +1,66 @@
+{
+  "users": 60,
+  "slots_total": 29952,
+  "slots_observed": 13934,
+  "observed_share": 0.465,
+  "days_per_user_median": 8.0,
+  "token_counts": {
+    "A|still|unplugged": 2139,
+    "A|still|plugged": 2653,
+    "A|handled|unplugged": 582,
+    "A|handled|plugged": 265,
+    "A|active|unplugged": 1162,
+    "A|active|plugged": 150,
+    "B|still|unplugged": 751,
+    "B|still|plugged": 589,
+    "B|handled|unplugged": 241,
+    "B|handled|plugged": 106,
+    "B|active|unplugged": 660,
+    "B|active|plugged": 48,
+    "other|still|unplugged": 360,
+    "other|still|plugged": 204,
+    "other|handled|unplugged": 213,
+    "other|handled|plugged": 30,
+    "other|active|unplugged": 1122,
+    "other|active|plugged": 181,
+    "unknown|still|unplugged": 856,
+    "unknown|still|plugged": 851,
+    "unknown|handled|unplugged": 224,
+    "unknown|handled|plugged": 50,
+    "unknown|active|unplugged": 458,
+    "unknown|active|plugged": 39
+  },
+  "place_share": {
+    "A": 0.499,
+    "B": 0.172,
+    "other": 0.151,
+    "unknown": 0.178
+  },
+  "motion_share": {
+    "still": 0.603,
+    "handled": 0.123,
+    "active": 0.274
+  },
+  "charge_share": {
+    "unplugged": 0.629,
+    "plugged": 0.371
+  },
+  "place_vs_self_reported_home": {
+    "A": {
+      "slots_with_label": 6671,
+      "mean_LOC_home": 0.671
+    },
+    "B": {
+      "slots_with_label": 2232,
+      "mean_LOC_home": 0.185
+    },
+    "other": {
+      "slots_with_label": 1998,
+      "mean_LOC_home": 0.037
+    },
+    "unknown": {
+      "slots_with_label": 2269,
+      "mean_LOC_home": 0.283
+    }
+  }
+}
