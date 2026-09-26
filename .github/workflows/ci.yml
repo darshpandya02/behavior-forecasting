@@ -1,0 +1,34 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Install (CPU-only PyTorch)
+        run: uv sync --group dev
+      - name: Tests
+        # Tokenizer, windowing (no future leakage), baselines, metrics, models, MC Dropout and the
+        # anomaly injections, all on synthetic data. The dataset itself is not downloaded in CI.
+        run: uv run --no-sync pytest -q
+        env:
+          BF_DEVICE: cpu
+      - name: Dashboard data is well formed
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          idx = json.loads(pathlib.Path("web/data/index.json").read_text())
+          assert len(idx["users"]) == 60
+          for u in idx["users"]:
+              doc = json.loads(pathlib.Path(f"web/data/users/{u['id']}.json").read_text())
+              assert all(len(v) == 48 for v in doc["tokens"].values())
+          print("ok", len(idx["users"]), "users")
+          PY
