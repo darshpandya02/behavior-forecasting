@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Behavior forecasting from smartphone sensing (ExtraSensory)</title>
+<meta name="description" content="Per-user routine heatmaps, next-slot behavior forecasts with MC Dropout uncertainty, deviation scores and cross-user generalization on the ExtraSensory dataset.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="viz-root">
+<header>
+  <h1>Behavior forecasting from smartphone sensing</h1>
+  <p class="lede">Each participant's phone stream in the <a href="http://extrasensory.ucsd.edu/">ExtraSensory</a> dataset is turned into one
+  behavior token per 30 minutes (place, motion, charging). A transformer forecasts the next 3 hours from the previous 24 hours and is
+  compared with routine baselines on participants it never saw during training. All numbers below are precomputed from the
+  <a href="https://github.com/darshpandya02/behavior-forecasting">repository's</a> pipeline; nothing runs on a server.</p>
+  <div class="tiles" id="tiles"></div>
+</header>
+
+<div class="filters" role="group" aria-label="Filters">
+  <label>Participant
+    <select id="user"></select>
+  </label>
+  <button id="prev" type="button" aria-label="Previous participant">&larr;</button>
+  <button id="next" type="button" aria-label="Next participant">&rarr;</button>
+  <label>Colour by
+    <select id="facet">
+      <option value="place">Place</option>
+      <option value="motion">Motion</option>
+      <option value="charge">Charging</option>
+    </select>
+  </label>
+  <label>Forecast horizon
+    <select id="horizon">
+      <option value="30min">30 min ahead</option>
+      <option value="3h">3 h ahead</option>
+    </select>
+  </label>
+  <span class="muted" id="usermeta"></span>
+</div>
+
+<section id="heatmap-section">
+  <h2>Routine heatmap</h2>
+  <p class="note">One row per day, one cell per 30-minute slot (local time). Empty cells: the app was not recording. Click a row to inspect that day below.</p>
+  <div class="legend" id="heat-legend"></div>
+  <div id="heatmap" class="chart"></div>
+</section>
+
+<section id="forecast-section">
+  <h2>Forecast vs actual <span id="daylabel" class="muted"></span></h2>
+  <p class="note">The participant was held out of training (5-fold cross-user split), so every slot here is an out-of-sample forecast.
+  Strips show the actual token, the transformer's top-1 forecast and the persistence baseline. The line is the probability the
+  transformer (MC Dropout mean of 30 samples) gave to what actually happened; the band is &plusmn;1 standard deviation across samples.</p>
+  <div class="daynav">
+    <button id="dprev" type="button">&larr; previous day</button>
+    <button id="dnext" type="button">next day &rarr;</button>
+    <span class="muted" id="dayacc"></span>
+  </div>
+  <div id="strips" class="chart"></div>
+  <div id="pchart" class="chart"></div>
+  <div id="echart" class="chart"></div>
+</section>
+
+<section id="deviation-section">
+  <h2>Deviation from personal baseline</h2>
+  <p class="note">Bars: each real day's mean surprisal under the model, as a z-score against the same participant's other days.
+  Days above z = 2 are flagged. Dots: the same day after an injected synthetic routine change, scored the same way.
+  On the injected-change benchmark this model-based score is a weak detector (AUROC 0.57 to 0.63), and the simpler
+  time-of-day profile does better; see the table under Generalization.</p>
+  <div class="legend" id="dev-legend"></div>
+  <div id="devchart" class="chart"></div>
+  <div id="devsummary" class="note"></div>
+</section>
+
+<section id="generalization-section">
+  <h2>Generalization across participants</h2>
+  <div class="grid2">
+    <div>
+      <h3>Per-participant top-1 accuracy, unseen participants</h3>
+      <p class="note">Each dot is one participant, scored by the fold model that never saw them. Above the diagonal: the transformer beats persistence for that participant.</p>
+      <div id="scatter" class="chart"></div>
+    </div>
+    <div>
+      <h3>Accuracy by forecast step</h3>
+      <p class="note">Top-1 accuracy at each of the 6 future slots, all unseen participants pooled.</p>
+      <div class="legend" id="hz-legend"></div>
+      <div id="horizonchart" class="chart"></div>
+    </div>
+    <div>
+      <h3>Calibration (reliability)</h3>
+      <p class="note">Top-1 confidence vs observed accuracy in 15 bins; bins with fewer than 20 forecasts are hidden.</p>
+      <div class="legend" id="rel-legend"></div>
+      <div id="reliability" class="chart"></div>
+    </div>
+    <div>
+      <h3>Injected-change detection (AUROC)</h3>
+      <p class="note">Real days vs the same days with a planted change, using personal-baseline z-scores. 0.5 is chance.</p>
+      <div id="anomtable"></div>
+    </div>
+  </div>
+  <h3>Results tables</h3>
+  <div id="tables"></div>
+</section>
+
+<footer>
+  <p>Data: Vaizman, Ellis and Lanckriet, "Recognizing Detailed Human Context In-the-Wild from Smartphones and Smartwatches", IEEE
+  Pervasive Computing 16(4), 2017. Participants are shown by the first 8 characters of the dataset's own random UUIDs. No raw sensor
+  values or coordinates are published here.</p>
+</footer>
+<div id="tooltip" class="tooltip" role="status" hidden></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

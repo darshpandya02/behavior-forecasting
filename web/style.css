@@ -1,0 +1,67 @@
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f7; --surface-1: #fcfcfb;
+  --text-primary: #0b0b0b; --text-secondary: #52514e; --muted: #898781;
+  --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11,11,11,0.10);
+  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a;
+  --neutral: #b5b3ac;
+  --seq-1: #86b6ef; --seq-2: #2a78d6; --seq-3: #104281;
+  --critical: #d03b3b;
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface-1: #1a1a19;
+    --text-primary: #ffffff; --text-secondary: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+    --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70;
+    --neutral: #6b6a65;
+    --seq-1: #184f95; --seq-2: #3987e5; --seq-3: #9ec5f4;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: #f9f9f7; }
+@media (prefers-color-scheme: dark) { body { background: #0d0d0d; } }
+.viz-root { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text-primary);
+  background: var(--page); max-width: 1180px; margin: 0 auto; padding: 24px 20px 48px; }
+a { color: var(--series-1); }
+h1 { font-size: 24px; margin: 0 0 8px; }
+h2 { font-size: 18px; margin: 0 0 4px; }
+h3 { font-size: 14px; margin: 16px 0 4px; }
+.lede { color: var(--text-secondary); max-width: 860px; margin: 0 0 16px; }
+.note { color: var(--text-secondary); font-size: 13px; margin: 0 0 8px; max-width: 900px; }
+.muted { color: var(--muted); font-weight: normal; font-size: 13px; }
+section { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin: 16px 0; }
+.tiles { display: flex; gap: 12px; flex-wrap: wrap; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; min-width: 200px; flex: 1; }
+.tile .v { font-size: 26px; font-weight: 600; }
+.tile .l { color: var(--text-secondary); font-size: 12px; }
+.filters { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  background: var(--page); padding: 10px 0; border-bottom: 1px solid var(--grid); }
+.filters label { display: flex; gap: 6px; align-items: center; color: var(--text-secondary); font-size: 13px; }
+select, button { font: inherit; font-size: 13px; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--axis); border-radius: 6px; padding: 4px 8px; cursor: pointer; }
+button:hover, select:hover { border-color: var(--muted); }
+.daynav { display: flex; gap: 8px; align-items: center; margin: 4px 0 8px; }
+.chart { width: 100%; overflow-x: auto; }
+.chart svg { display: block; }
+.chart text { fill: var(--muted); font-size: 11px; }
+.chart .ink { fill: var(--text-secondary); }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin: 4px 0 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.legend i.dot { border-radius: 50%; }
+.legend i.line { height: 2px; border-radius: 1px; width: 16px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; }
+@media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+table { border-collapse: collapse; font-size: 12.5px; width: 100%; margin: 4px 0 12px; }
+th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+th { color: var(--text-secondary); font-weight: 600; }
+td.best { font-weight: 700; }
+.tooltip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,.15); border-radius: 6px; padding: 6px 8px;
+  font-size: 12px; z-index: 20; max-width: 280px; }
+.flag { color: var(--critical); font-weight: 600; }
+footer { color: var(--muted); font-size: 12px; margin-top: 24px; }
+.row-hit { cursor: pointer; }
