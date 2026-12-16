@@ -55,7 +55,8 @@ class LSTM(nn.Module):
         super().__init__()
         self.horizon = horizon
         self.embed = Embed(d, context + horizon, dropout, positional=False)
-        self.rnn = nn.LSTM(d, hidden, layers, batch_first=True, dropout=dropout)
+        # inter-layer dropout only exists with 2+ layers (PyTorch warns otherwise)
+        self.rnn = nn.LSTM(d, hidden, layers, batch_first=True, dropout=dropout if layers > 1 else 0.0)
         self.drop = nn.Dropout(dropout)
         self.head = nn.Linear(hidden, N_TOKENS)
 

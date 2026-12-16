@@ -57,6 +57,18 @@ def folds(users: list[str], k: int = C.N_FOLDS, seed: int = C.SEED) -> list[list
     return [sorted(perm[i::k]) for i in range(k)]
 
 
+def fold_split(users: list[str], fi: int, fs=None) -> tuple[list[str], list[str], list[str]]:
+    """(train, val, test) participants for outer fold fi: 12 test users, 6 early-stopping users drawn from
+    the remaining 48, and the other 42 for training. Hyperparameter tuning only ever sees train + val."""
+    fs = fs or folds(users)
+    test_users = fs[fi]
+    rest = [u for u in users if u not in test_users]
+    rng = np.random.default_rng(100 + fi)
+    val_users = sorted(rng.choice(rest, size=6, replace=False).tolist())
+    train_users = [u for u in rest if u not in val_users]
+    return train_users, val_users, test_users
+
+
 def run_cross_user(tls, seeds=C.SEEDS, models=MODEL_NAMES, mc=C.MC_SAMPLES, context=C.CONTEXT, save=True, tag="cross_user"):
     users = sorted(tls)
     fs = folds(users)
@@ -65,11 +77,8 @@ def run_cross_user(tls, seeds=C.SEEDS, models=MODEL_NAMES, mc=C.MC_SAMPLES, cont
     meta = {"folds": fs, "eps": [], "train_info": []}
     ckpt_dir = C.ARTIFACTS / "checkpoints"
     ckpt_dir.mkdir(parents=True, exist_ok=True)
-    for fi, test_users in enumerate(fs):
-        rest = [u for u in users if u not in test_users]
-        rng = np.random.default_rng(100 + fi)
-        val_users = sorted(rng.choice(rest, size=6, replace=False).tolist())
-        train_users = [u for u in rest if u not in val_users]
+    for fi in range(len(fs)):
+        train_users, val_users, test_users = fold_split(users, fi, fs)
         w_tr = make_windows(tls, train_users, context=context)
         w_va = make_windows(tls, val_users, context=context)
         w_te = make_windows(tls, users, context=context)
