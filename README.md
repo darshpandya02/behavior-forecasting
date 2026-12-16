@@ -74,7 +74,8 @@ targets are ignored. Windows whose 24-hour history has fewer than 6 observed slo
 All three share the embedding and output head. Trained with AdamW (lr 1e-3, weight decay 0.01, batch 128) and early
 stopping on validation NLL (patience 6). The transformer size and dropout come from a small sweep (5 sizes x 2
 learning rates) on one train/validation split of participants made before the cross-validation; those participants
-also appear as test users in some CV folds, so the tuning is not fully nested. 3 seeds per model; tables report the
+also appear as test users in some CV folds, so the tuning is not fully nested. A properly nested Ray Tune sweep for
+all three models is in `src/bf/tune.py` (see "Hyperparameter sweeps" below); it has only been run partially. 3 seeds per model; tables report the
 seed mean.
 
 Baselines, all computed online from the participant's own slots before the forecast origin:
@@ -235,25 +236,128 @@ https://behavior-forecasting.vercel.app, source in `web/` (plain HTML, CSS and S
 
 Participants are identified only by the first 8 characters of the dataset's random UUIDs.
 
+## How to train and tune
+
+Everything runs through `uv` (Python 3.12 is pinned in `pyproject.toml`); every `make` target is a thin wrapper
+around the `python -m bf.<module>` command next to it.
+
+| Action | Command | Writes |
+|---|---|---|
+| Install | `uv sync --group dev` | `.venv/` |
+| Download the dataset (SHA-256 checked) | `make data` = `uv run python -m bf.data` | `data/raw/` |
+| Tokenize into 30-minute behavior tokens | `make tokens` = `uv run python -m bf.tokenize` | `artifacts/tokens.csv.gz`, `results/tokenization.json` |
+| Train the transformer, TCN and LSTM with the hand-picked settings (both protocols, 3 seeds, plus the context ablation) | `make train` = `uv run python -m bf.experiment cross_user temporal context` | `artifacts/preds_*.npz`, `artifacts/checkpoints/` |
+| Evaluate (tables, CIs, calibration) | `make evaluate` = `uv run python -m bf.evaluate` | `results/forecast_results.json`, `results/forecast_tables.md` |
+| Ray Tune sweep | `make tune-sweep` = `uv run python -m bf.tune sweep --trials 40 --folds 0 1 2 3 4 --models transformer tcn lstm --cpus-per-trial 2 --gpus-per-trial 0.25` | `results/tuning/` (`sweeps/`, `best_configs.json`, `trials_<model>.csv/json`, `sweeps.json`), `artifacts/ray_results/` |
+| Retrain the best configs and evaluate them on held-out participants | `make tune-eval` = `uv run python -m bf.tune evaluate` | `results/tuning/cross_user_tuned.json/.md` |
+| Sweep, then retrain and evaluate | `make tune` | both of the above |
+| Export the sweeps that finished in an interrupted run | `make tune-collect` = `uv run python -m bf.tune collect` | `results/tuning/partial/` |
+| Anomaly study | `make anomaly` = `uv run python -m bf.anomaly` | `results/anomaly_results.json` |
+| Rebuild the dashboard JSON | `make export` = `uv run python -m bf.export` | `web/data/` |
+| Run the dashboard locally | `make serve` | http://localhost:8000 |
+| Tests | `make test` = `BF_DEVICE=cpu uv run pytest -q` | |
+
+Sweep options (all also available as `make` variables: `TRIALS`, `FOLDS`, `MODELS`, `CPUS`, `GPUS`):
+
+- `--trials N`: trials per model per outer fold (default 40).
+- `--folds 0 1 ...`: which outer folds to sweep. Folds can be swept in separate runs, for example one per evening
+  (`make tune-sweep FOLDS=2`); every finished sweep is saved to `results/tuning/sweeps/<model>_fold<k>.json` straight
+  away and the combined files are rebuilt from whatever is there. `evaluate` refuses to run until all 5 folds x 3
+  models have a tuned config.
+- `--models transformer tcn lstm`: which models to sweep.
+- `--cpus-per-trial N`: Ray CPUs per trial. Concurrent trials = Ray's CPU count / N (5 at a time on a 10-core laptop
+  with the default 2).
+- `--gpus-per-trial F`: share of a GPU per trial, only requested when CUDA is available. 0.25 runs 4 trials per card,
+  which is plenty for models this small; use 1 for one trial per GPU.
+- `--max-epochs N`: epoch cap per trial (default 24).
+- Device: CUDA if available, else the Apple GPU (MPS), else CPU, in both `bf.train` and the sweep trials.
+  `BF_DEVICE=cpu` (or `cuda`, `mps`) forces one.
+
+Runtimes:
+
+- **Apple M5 laptop, MPS:** one 40-trial sweep for one model on one fold took 7 to 11 minutes (440 to 690 s, 5 trials
+  at a time). All three models on one fold took 27 minutes, so the full sweep (5 folds x 3 models, 600 trials) takes
+  about 2.5 hours. `tune-eval` retrains 45 models (5 folds x 3 models x 3 seeds); at the 10 to 20 s per model seen
+  in the original runs that is about 15 minutes. `make all` is about an hour.
+- **CPU only:** not run end to end. A single epoch is 3 to 9 times slower on 2 CPU threads than on MPS (TCN 12.7 s vs
+  1.5 s, transformer 3.4 s vs 1.3 s, LSTM 3.7 s vs 1.0 s on fold 0), so expect most of a day for the full sweep.
+  Lower `--trials` or `--folds` for a quick run.
+- **CUDA GPU:** the CUDA path is implemented (device selection, GPU shares requested from Ray per trial) but has not
+  been timed here, because this machine has no NVIDIA GPU. Any recent card should be at least as fast as the M5 per
+  trial, and with `--gpus-per-trial 0.25` it runs 4 trials per card.
+
+## Hyperparameter sweeps (Ray Tune)
+
+`src/bf/tune.py`. The sweeps are nested inside the cross-user CV, so the tuned models are scored on people that
+neither training nor tuning saw:
+
+- For outer fold k the sweep loads only that fold's 48 non-test participants. Trials train on its 42 training
+  participants and the objective is NLL on its 6 early-stopping participants (the same split the original runs use
+  for early stopping). The 12 test participants of fold k are never loaded; `check_no_leak` raises if any of them
+  ends up in a sweep, and a test checks this for all 5 folds.
+- `evaluate` then retrains fold k's best config with the usual recipe (up to 60 epochs, patience 6, 3 seeds) and
+  scores it on fold k's 12 test participants, on exactly the same targets as the tables above, with paired
+  bootstrap differences against the original models.
+
+Search spaces (random search, 40 trials per model per fold):
+
+| Model | Architecture | Shared by all three |
+|---|---|---|
+| Transformer | d in {32, 64, 128}, layers in {1, 2, 3, 4}, heads in {2, 4, 8}, feed-forward = d x {2, 4} | lr log-uniform [2e-4, 5e-3], weight decay log-uniform [1e-4, 1e-1], dropout uniform [0.05, 0.5], batch size in {64, 128, 256} |
+| TCN | channels in {32, 64, 96, 128}, kernel in {2, 3, 5}, blocks in {4, 5, 6, 7} (dilations 1, 2, ..., 2^(blocks-1)) | same |
+| LSTM | embedding in {32, 64, 128}, hidden in {64, 128, 192, 256}, layers in {1, 2, 3} | same |
+
+Scheduler: ASHA (async successive halving) on the running best validation NLL, at most 24 epochs per trial, every
+trial gets at least 3 epochs, the best third continue at epochs 3 and 9. A trial also stops on its own after 4
+epochs without improvement. Each trial is a separate Ray worker asking for 2 CPUs (and 0.25 GPU when CUDA is present).
+
+### Status: partial run only
+
+The full sweep was started on the M5 laptop (MPS, Ray 2.61, PyTorch 2.14, 5 trials at a time) and stopped after
+about 50 minutes on purpose. **5 of the 15 sweeps finished** (fold 0 for all three models, fold 1 for the
+transformer and TCN); fold 1's LSTM sweep was cut off after 12 of 40 trials and is not counted. Folds 2 to 4 were
+not swept, so `evaluate` has not been run and **there are no tuned test-set numbers**. The headline tables above
+are the original hand-picked models and are unchanged.
+
+What finished, from `results/tuning/partial/sweeps.json` (validation NLL on the fold's 6 early-stopping
+participants; "original" is the hand-picked model, seed 0, on the same fold and the same validation participants):
+
+| Fold | Model | Trials | Epochs over all trials | Wall time | Best trial val NLL | Original val NLL |
+|---|---|---|---|---|---|---|
+| 0 | Transformer | 40 | 238 | 8.2 min | 1.775 | 1.775 |
+| 0 | TCN | 40 | 196 | 7.3 min | 1.799 | 1.874 |
+| 0 | LSTM | 40 | 175 | 11.0 min | 1.767 | 1.884 |
+| 1 | Transformer | 40 | 235 | 11.4 min | 1.945 | 2.056 |
+| 1 | TCN | 40 | 198 | 7.6 min | 1.949 | 1.989 |
+
+ASHA stopped 131 of the 200 trials early and the plateau rule another 68; one trial ran the full 24 epochs.
+The best trials favour higher learning rates (1.9e-3 to 4.4e-3), weight decay mostly well below the original 0.01,
+kernel size 2 for the TCN (both folds) and a single 128-unit layer for the LSTM (one sweep). Per-fold best configs and every trial are in `results/tuning/partial/`.
+
+Read the gaps with care: the best of 40 trials on the same 6 validation participants is optimistic by
+construction, so these differences are an upper bound on what tuning buys. Whether they survive on unseen
+participants is exactly what `make tune` (all folds, then `evaluate`) would measure, and that has not been run.
+
 ## Reproducing
 
 ```bash
 uv sync --group dev
 make all          # download (SHA-256 checked), tokenize, both protocols + context ablation, evaluation, anomaly study, export
-make test         # 15 tests on synthetic data: tokenizer, no-future-leakage in windows, baselines, metrics,
-                  # model shapes, MC Dropout, injections
+make test         # 26 tests on synthetic data: tokenizer, no-future-leakage in windows, baselines, metrics,
+                  # model shapes, MC Dropout, injections, tuning split guard, 2-trial Ray Tune smoke runs
 make serve        # dashboard at http://localhost:8000
 ```
 
-Seeds, thresholds and every setting live in `src/bf/config.py`. Training uses the Apple GPU (MPS) when available and
-PyTorch is capped at 4 CPU threads; `BF_DEVICE=cpu` forces CPU. MPS kernels are not bit-for-bit deterministic, so a
+Seeds, thresholds and every setting live in `src/bf/config.py`. Training uses CUDA when available, otherwise the Apple
+GPU (MPS), otherwise CPU, and PyTorch is capped at 4 CPU threads; `BF_DEVICE=cpu` forces CPU. Every number in this
+README was produced on the Apple GPU; the CUDA path has not been run. MPS kernels are not bit-for-bit deterministic, so a
 rerun on MPS matches to within seed noise rather than exactly; the MC Dropout sampling for the transformer runs on CPU
 and is exactly reproducible. The full pipeline took about an hour on an Apple M5 laptop. GitHub Actions
 (`.github/workflows/ci.yml`) runs the tests with CPU-only PyTorch and checks the committed dashboard data; it does not
 download the dataset.
 
 Layout: `src/bf/` (`data`, `tokenize`, `windows`, `baselines`, `models`, `train`, `experiment`, `evaluate`,
-`metrics`, `anomaly`, `export`), `tests/`, `results/` (committed JSON, Markdown and figure), `web/` (dashboard).
+`metrics`, `anomaly`, `export`, `tune`), `tests/`, `results/` (committed JSON, Markdown and figure), `web/` (dashboard).
 
 ## Limitations
 
@@ -268,5 +372,6 @@ Layout: `src/bf/` (`data`, `tokenize`, `windows`, `baselines`, `models`, `train`
   illness or travel, and the flag threshold has not been validated against any real outcome.
 - 60 participants, mostly from one university campus in one city; cross-user generalization means across these
   people, not across populations or devices.
-- Hyperparameters were tuned only lightly and not in a nested way (see Methods), and models are small by
-  design. Larger models were not tried, and with this much data they would not be expected to help.
+- The headline models' hyperparameters were tuned only lightly and not in a nested way (see Methods). The nested Ray
+  Tune sweep exists but has only been run for 2 of 5 folds, so it does not back any test-set number yet. Models are
+  small by design. Larger models were not tried, and with this much data they would not be expected to help.
